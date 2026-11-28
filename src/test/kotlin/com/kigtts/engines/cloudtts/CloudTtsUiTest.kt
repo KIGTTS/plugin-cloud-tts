@@ -90,6 +90,35 @@ class CloudTtsUiTest {
         assertTrue(plugin.execute("save", context) is PluginOutcome.Message)
         assertTrue(plugin.execute("provider/!!!", context) is PluginOutcome.Message || plugin.execute("provider/!!!", context) is PluginOutcome.OpenPluginPage)
     }
+    @Test fun mimoCloneImportsAndPersistsTheSampleThenDeletesItWithTheVoice() = runTest {
+        val (plugin, root) = plugin()
+        val storage = PluginStorage(root)
+        val settings = CloudTtsSettings(storage)
+        val account = settings.addProvider(CloudTtsProvider.MIMO)
+        val pack = settings.createPack(account.id, "MiMo")
+        plugin.attach(environment(root))
+        val add = plugin.execute("add-voice/${ttsEncode(pack.id)}", context) as PluginOutcome.Menu
+        assertEquals(listOf("PRESET", "CLONE", "DESIGN"), add.items.map { it.id.substringAfterLast('/') })
+        val draft = plugin.execute(add.items[1].id, context) as PluginOutcome.OpenPluginPage
+        val encoded = draft.pageId.substringAfter('/')
+        val picker = plugin.execute("choose-reference/$encoded", context) as PluginOutcome.ImportResource
+        assertTrue(picker.directory.startsWith("imports/"))
+        val path = "${picker.directory}/reference.wav"
+        storage.file(path).apply {
+            parentFile!!.mkdirs()
+            writeBytes(SpeechPcm.wav(PcmAudio(byteArrayOf(1, 0, 2, 0), 24_000, 1)))
+        }
+        assertEquals(PluginOutcome.RefreshUi, plugin.execute(picker.actionId, context.copy(inputs = mapOf("resourcePath" to path))))
+        plugin.execute("save-draft/$encoded/name", context.copy(inputs = mapOf("value" to "我的样本")))
+        assertTrue(plugin.execute("save-voice/$encoded", context) is PluginOutcome.OpenPluginPage)
+        val reloaded = CloudTtsSettings(storage)
+        val voice = reloaded.voiceList().single()
+        val reference = requireNotNull(voice.referencePath)
+        assertTrue(reloaded.references.dataUrl(reference).startsWith("data:audio/wav;base64,"))
+        assertFalse(storage.file(path).exists())
+        reloaded.removeVoice(voice.id)
+        assertFalse(storage.file(reference).exists())
+    }
     private suspend fun plugin(): Pair<CloudTtsPlugin, File> {
         val root = folder.newFolder(); return CloudTtsPlugin().also { it.attach(environment(root)) } to root
     }

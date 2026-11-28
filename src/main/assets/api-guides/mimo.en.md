@@ -18,6 +18,8 @@ The default URL is `https://api.xiaomimimo.com/v1/chat/completions`. The plugin 
 
 [API reference](https://mimo.mi.com/docs/zh-CN/api/audio/tts-post)
 
+Preset voices can use an optional style instruction. Voice design uses a written description. Voice cloning accepts a WAV or MP3 recording of up to 7 MiB, which is sent to MiMo when you read with that voice. All three modes use the same account.
+
 ## Run a quick test
 
 In KIGTTS Read Aloud settings, choose Cloud Text to Speech and the voice you added. Enter a short sentence and tap Read.

@@ -93,32 +93,72 @@ class CloudTtsPlugin : KigPlugin {
             "remove-pack-confirm" -> { val pack = pack(id()); settings.removePack(pack.id); PluginOutcome.OpenPluginPage(descriptor.id, "provider/${ttsEncode(pack.providerId)}") }
             "add-voice" -> {
                 val pack = pack(id()); val provider = settings.providers().first { it.id == pack.providerId }
-                val options = mutableListOf(PageAction("new-voice/${ttsEncode(pack.id)}/PRESET", copy("voice.preset", "预设声音"), PluginIcon.SPEAKER, symbol = "volume_up"))
-                if (provider.provider in listOf(CloudTtsProvider.TENCENT, CloudTtsProvider.AZURE)) options += PageAction("new-voice/${ttsEncode(pack.id)}/CLONE", copy("voice.clone", "克隆声音"), PluginIcon.ROBOT2, symbol = "record_voice_over")
+                val options = CloudVoiceKind.entries.filter(provider.provider::supports).map { kind ->
+                    val symbol = when (kind) {
+                        CloudVoiceKind.PRESET -> "volume_up"
+                        CloudVoiceKind.CLONE -> "record_voice_over"
+                        CloudVoiceKind.DESIGN -> "tune"
+                    }
+                    PageAction("new-voice/${ttsEncode(pack.id)}/${kind.name}", kind.label(copy), PluginIcon.SPEAKER, symbol)
+                }
                 PluginOutcome.Menu(copy("voice.add", "添加声音"), options)
             }
             "new-voice" -> {
                 val pack = pack(id()); val kind = CloudVoiceKind.valueOf(requireNotNull(p.getOrNull(2)))
-                val provider = settings.providers().first { it.id == pack.providerId }
-                require(kind != CloudVoiceKind.CLONE || provider.provider in listOf(CloudTtsProvider.TENCENT, CloudTtsProvider.AZURE)) { throw LocalizedSettingIssue(copy("voice.unsupported", "此接口暂不支持克隆声音")) }
-                if (drafts.size >= 8) drafts.remove(drafts.keys.first())
-                val draft = CloudVoiceDraft(UUID.randomUUID().toString(), pack.id, kind,
-                    name = if (provider.provider == CloudTtsProvider.MIMO) "MiMo" else "",
-                    remoteId = if (provider.provider == CloudTtsProvider.MIMO) "mimo_default" else "")
+                val provider = settings.providers().first { it.id == pack.providerId }.provider
+                if (!provider.supports(kind)) throw CloudSettingIssue("voice.unsupported_kind", "此服务不支持该音色类型")
+                if (drafts.size >= 8) discardDraft(drafts.keys.first())
+                val preset = when {
+                    provider == CloudTtsProvider.MIMO && kind == CloudVoiceKind.PRESET -> "MiMo" to "mimo_default"
+                    provider == CloudTtsProvider.DEEPSEEK -> "Stella" to "stella"
+                    else -> "" to ""
+                }
+                val draft = CloudVoiceDraft(UUID.randomUUID().toString(), pack.id, kind, provider,
+                    name = preset.first, remoteId = preset.second)
                 drafts[draft.id] = draft
                 PluginOutcome.OpenPluginPage(descriptor.id, "draft/${ttsEncode(draft.id)}")
             }
             "edit-draft" -> {
                 val draft = draft(); val field = draft.fields(copy).firstOrNull { it.key == p.getOrNull(2) } ?: throw LocalizedSettingIssue(copy("action.settings_gone", "此设置项已失效"))
-                PluginOutcome.TextInput(field.label, "save-draft/${ttsEncode(draft.id)}/${field.key}", field.value)
+                if (draft.provider == CloudTtsProvider.DEEPSEEK && field.key == "remoteId")
+                    PluginOutcome.Menu(field.label, DEEPSEEK_TTS_VOICES.map { voice ->
+                        PageAction("deepseek-voice/${ttsEncode(draft.id)}/$voice", deepSeekVoiceName(voice), PluginIcon.SPEAKER)
+                    })
+                else PluginOutcome.TextInput(field.label, "save-draft/${ttsEncode(draft.id)}/${field.key}", field.value,
+                    multiline = field.key == "instruction")
+            }
+            "deepseek-voice" -> {
+                val draft = draft()
+                val selected = p.getOrNull(2)
+                if (draft.provider != CloudTtsProvider.DEEPSEEK || selected == null || selected !in DEEPSEEK_TTS_VOICES)
+                    throw CloudSettingIssue("deepseek.voice_invalid", "请选择 Stella 或 Tide")
+                val name = if (draft.name == deepSeekVoiceName(draft.remoteId)) deepSeekVoiceName(selected) else draft.name
+                drafts[draft.id] = draft.copy(name = name, remoteId = selected)
+                PluginOutcome.RefreshUi
+            }
+            "choose-reference" -> {
+                val draft = draft()
+                require(draft.needsReference)
+                PluginOutcome.ImportResource(copy("mimo.reference", "参考音频"), settings.references.inbox(draft.id),
+                    "receive-reference/${ttsEncode(draft.id)}", mimeTypes = listOf("audio/*"))
+            }
+            "receive-reference" -> {
+                val draft = draft()
+                require(draft.needsReference)
+                val path = requireNotNull(context.inputs["resourcePath"])
+                val reference = withContext(Dispatchers.IO) { settings.references.stage(draft.id, path) }
+                settings.references.remove(draft.referencePath)
+                drafts[draft.id] = draft.copy(referencePath = reference)
+                PluginOutcome.RefreshUi
             }
             "save-draft" -> { val draft = draft(); val text = value(); require(text.length <= 512) { throw LocalizedSettingIssue(copy("action.too_long", "内容过长")) }; drafts[draft.id] = draft.update(requireNotNull(p.getOrNull(2)), text); PluginOutcome.RefreshUi }
             "save-voice" -> {
                 val draft = draft(); val pack = pack(draft.packId)
-                settings.addVoice(pack.id, pack.providerId, draft.name, draft.language, draft.kind, draft.remoteId, draft.description)
+                settings.addVoice(pack.id, pack.providerId, draft.name, draft.language, draft.kind, draft.remoteId,
+                    draft.description, draft.instruction, draft.referencePath)
                 drafts.remove(draft.id); PluginOutcome.OpenPluginPage(descriptor.id, "pack/${ttsEncode(pack.id)}")
             }
-            "cancel-voice" -> { val draft = draft(); drafts.remove(draft.id); PluginOutcome.OpenPluginPage(descriptor.id, "pack/${ttsEncode(draft.packId)}") }
+            "cancel-voice" -> { val draft = draft(); discardDraft(draft.id); PluginOutcome.OpenPluginPage(descriptor.id, "pack/${ttsEncode(draft.packId)}") }
             "select-voice" -> { settings.selectVoice(id()); PluginOutcome.RefreshUi }
             "rename-voice" -> { val voice = settings.voiceList().first { it.id == id() }; PluginOutcome.TextInput(copy("voice.name", "声音名称"), "save-voice-name/${ttsEncode(voice.id)}", voice.name) }
             "save-voice-name" -> { settings.renameVoice(id(), value()); PluginOutcome.RefreshUi }
@@ -126,6 +166,11 @@ class CloudTtsPlugin : KigPlugin {
             "remove-voice-confirm" -> { settings.removeVoice(id()); PluginOutcome.RefreshUi }
             else -> PluginOutcome.Message(copy("action.result_gone", "此操作已失效，请重新打开页面"))
         }
+    }
+    private fun discardDraft(id: String) = settings.references.remove(drafts.remove(id)?.referencePath)
+    override suspend fun close() {
+        if (::settings.isInitialized) drafts.keys.toList().forEach(::discardDraft)
+        if (::engine.isInitialized) engine.close()
     }
     private fun pack(id: String) = settings.packList().firstOrNull { it.id == id } ?: throw CloudSettingIssue("feedback.pack_removed", "此语音包已移除")
     private inline fun outcome(locale: String, block: () -> PluginOutcome): PluginOutcome = try { block() }

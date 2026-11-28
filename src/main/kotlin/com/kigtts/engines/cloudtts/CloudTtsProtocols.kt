@@ -11,17 +11,19 @@ import kotlin.math.roundToInt
 internal class CloudTtsProtocols(private val transport: SpeechTransport = OkSpeechTransport(),
     private val clock: () -> Instant = Instant::now) {
     private val tokens = SpeechTokens(transport, clock)
-    suspend fun synthesize(c: CloudTtsConfig, voice: CloudVoice, request: TtsRequest): PcmAudio {
-        if (!c.configured || voice.remoteId.isBlank()) throw EngineException(EngineError.NOT_CONFIGURED, "请填写完整的服务配置和声音 ID")
-        if (voice.kind == CloudVoiceKind.CLONE && c.provider !in listOf(CloudTtsProvider.TENCENT, CloudTtsProvider.AZURE))
-            throw EngineException(EngineError.UNAVAILABLE, "此接口暂不支持克隆声音，请添加预设声音或使用腾讯云、Azure 自定义声音接口")
+    suspend fun synthesize(c: CloudTtsConfig, voice: CloudVoice, request: TtsRequest, referenceAudio: String? = null): PcmAudio {
+        if (!c.configured || (c.provider != CloudTtsProvider.MIMO || voice.kind == CloudVoiceKind.PRESET) && voice.remoteId.isBlank())
+            throw EngineException(EngineError.NOT_CONFIGURED, "请填写完整的服务配置和声音 ID")
+        if (!c.provider.supports(voice.kind)) throw EngineException(EngineError.UNAVAILABLE,
+            if (voice.kind == CloudVoiceKind.CLONE) "此接口暂不支持克隆声音" else "此接口不支持该音色类型")
         return when (c.provider) {
             CloudTtsProvider.TENCENT -> tencent(c, voice, request)
             CloudTtsProvider.ALIYUN -> aliyun(c, voice, request)
             CloudTtsProvider.AZURE -> azure(c, voice, request)
             CloudTtsProvider.BAIDU -> baidu(c, voice, request)
             CloudTtsProvider.IFlytek -> xfyun(c, voice, request)
-            CloudTtsProvider.MIMO -> mimoTts(transport, c, voice, request)
+            CloudTtsProvider.MIMO -> mimoTts(transport, c, voice, request, referenceAudio)
+            CloudTtsProvider.DEEPSEEK -> deepSeekTts(transport, c, voice, request.text)
         }
     }
     private suspend fun tencent(c: CloudTtsConfig, v: CloudVoice, r: TtsRequest): PcmAudio {

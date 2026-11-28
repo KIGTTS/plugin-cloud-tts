@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.flowOn
 
 internal class CloudTtsEngine(private val settings: CloudTtsSettings,
     private val protocols: CloudTtsProtocols = CloudTtsProtocols(), private val copy: SpeechCopy = defaultSpeechCopy) : TtsEngine {
-    override val info: TtsInfo get() = settings.engineInfo()
+    override val info: TtsInfo get() = settings.engineInfo(copy)
 
     override fun synthesize(request: TtsRequest): Flow<SynthesisEvent> = flow {
         val voice = (if (request.voiceId != null) settings.voiceList().firstOrNull { it.id == request.voiceId } else settings.currentVoice())
@@ -24,11 +24,13 @@ internal class CloudTtsEngine(private val settings: CloudTtsSettings,
             CloudTtsProvider.BAIDU -> 300 to 900
             CloudTtsProvider.IFlytek -> 1800 to 7200
             CloudTtsProvider.AZURE -> 2000 to 8000
-            CloudTtsProvider.MIMO -> 300 to 1200
+            CloudTtsProvider.MIMO, CloudTtsProvider.DEEPSEEK -> 300 to 1200
         }
+        val reference = if (provider.provider == CloudTtsProvider.MIMO && voice.kind == CloudVoiceKind.CLONE)
+            settings.references.dataUrl(voice.referencePath) else null
         emit(SynthesisEvent.Started)
         for (text in SpeechText.segments(request.text, characters, bytes)) {
-            if (text.isNotBlank()) emit(SynthesisEvent.Audio(protocols.synthesize(provider, voice, request.copy(text = text))))
+            if (text.isNotBlank()) emit(SynthesisEvent.Audio(protocols.synthesize(provider, voice, request.copy(text = text), reference)))
         }
         emit(SynthesisEvent.Finished())
     }.catch { error ->

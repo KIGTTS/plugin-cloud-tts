@@ -4,12 +4,24 @@ import com.kigtts.plugin.api.*
 
 internal data class TtsField(val key: String, val label: String, val value: String, val secret: Boolean = false)
 internal data class CloudVoiceDraft(val id: String, val packId: String, val kind: CloudVoiceKind,
-    val name: String = "", val language: String = "zh-CN", val remoteId: String = "", val description: String = "") {
-    fun fields(copy: (String, String) -> String = { _, fallback -> fallback }) = listOf(TtsField("name", copy("voice.name", "声音名称"), name), TtsField("remoteId", copy("voice.remote", "服务商声音 ID"), remoteId),
-        TtsField("language", copy("field.language", "语言代码"), language), TtsField("description", copy("field.notes", "备注（可选）"), description))
+    val provider: CloudTtsProvider, val name: String = "", val language: String = "zh-CN", val remoteId: String = "",
+    val description: String = "", val instruction: String = "", val referencePath: String? = null) {
+    val needsReference get() = provider == CloudTtsProvider.MIMO && kind == CloudVoiceKind.CLONE
+    fun fields(copy: SpeechCopy) = buildList {
+        add(TtsField("name", copy("voice.name", "声音名称"), name))
+        if (provider != CloudTtsProvider.MIMO || kind == CloudVoiceKind.PRESET)
+            add(TtsField("remoteId", if (provider == CloudTtsProvider.DEEPSEEK) copy("deepseek.voice", "DeepSeek 音色")
+                else copy("voice.remote", "服务商声音 ID"), if (provider == CloudTtsProvider.DEEPSEEK) deepSeekVoiceName(remoteId) else remoteId))
+        if (provider == CloudTtsProvider.MIMO)
+            add(TtsField("instruction", if (kind == CloudVoiceKind.DESIGN) copy("mimo.design", "音色描述")
+                else copy("mimo.style", "朗读风格（可选）"), instruction))
+        add(TtsField("language", copy("field.language", "语言代码"), language))
+        add(TtsField("description", copy("field.notes", "备注（可选）"), description))
+    }
     fun update(field: String, value: String) = when (field) {
         "name" -> copy(name = value); "remoteId" -> copy(remoteId = value); "language" -> copy(language = value)
-        "description" -> copy(description = value); else -> error("Unknown voice draft field")
+        "description" -> copy(description = value); "instruction" -> copy(instruction = value)
+        else -> error("Unknown voice draft field")
     }
 }
 
@@ -56,22 +68,37 @@ internal fun ttsSettingsPage(settings: CloudTtsSettings, drafts: Map<String, Clo
             management = ManagementList("cloud-tts-voices-${pack.id}", settings.voiceList().filter { it.packId == pack.id }.map { voice -> ManagementItem(
                 id = voice.id, title = voice.name, subtitle = voice.language + voice.description.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
                 icon = PluginIcon.SPEAKER, symbol = if (voice.kind == CloudVoiceKind.CLONE) "record_voice_over" else "volume_up",
-                group = if (voice.kind == CloudVoiceKind.CLONE) copy("voice.clone", "克隆声音") else copy("voice.preset", "预设声音"), badges = listOf(c.provider.displayName(copy)), selected = settings.currentVoice()?.id == voice.id,
+                group = voice.kind.label(copy), badges = listOf(c.provider.displayName(copy)), selected = settings.currentVoice()?.id == voice.id,
                 primaryAction = "voice/${ttsEncode(voice.id)}", selection = ManagementSelection("select-voice/${ttsEncode(voice.id)}", enabled = c.enabled && c.configured),
                 actions = listOf(PageAction("remove-voice/${ttsEncode(voice.id)}", copy("account.remove", "移除"), PluginIcon.CLOSE, symbol = "delete"))
             ) }, emptyText = copy("voice.empty", "添加服务商提供的声音 ID")))
     }
     if (p[0] == "voice") {
         val voice = settings.voiceList().firstOrNull { it.id == id } ?: return missingPage(pageId, copy("voice.group", "声音"), copy)
-        return PluginPage(pageId, voice.name, listOf(PageBlock.Group(copy("voice.info", "声音信息"), listOf(PageBlock.Text(if (voice.kind == CloudVoiceKind.CLONE) copy("voice.clone", "克隆声音") else copy("voice.preset", "预设声音")), PageBlock.Text(voice.remoteId), PageBlock.Text(voice.language))),
+        val details = buildList {
+            add(PageBlock.Text(voice.kind.label(copy)))
+            if (voice.remoteId.isNotBlank()) add(PageBlock.Text(voice.remoteId))
+            if (voice.instruction.isNotBlank()) add(PageBlock.Text(voice.instruction))
+            if (voice.referencePath != null) add(PageBlock.Text(if (settings.references.available(voice.referencePath))
+                copy("mimo.reference_ready", "已选择参考音频") else copy("mimo.reference_missing", "请选择 WAV 或 MP3 参考音频")))
+            add(PageBlock.Text(voice.language))
+        }
+        return PluginPage(pageId, voice.name, listOf(PageBlock.Group(copy("voice.info", "声音信息"), details),
             PageBlock.Group(copy("voice.select", "使用声音"), listOf(PageBlock.Actions(listOf(PageAction("select-voice/${ttsEncode(voice.id)}", copy("voice.use", "使用此声音"), PluginIcon.SPEAKER),
                 PageAction("rename-voice/${ttsEncode(voice.id)}", copy("voice.rename", "重命名"), PluginIcon.EDIT)))))))
     }
     if (p[0] == "draft") {
         val draft = drafts[id] ?: return missingPage(pageId, copy("voice.draft", "声音草稿"), copy)
-        return PluginPage(pageId, copy("voice.add", "添加声音"), listOf(PageBlock.Group(copy("voice.info", "声音信息"), draft.fields(copy).map { field ->
+        val fields = draft.fields(copy).map { field ->
             PageBlock.Input(field.label, field.value, "edit-draft/${ttsEncode(draft.id)}/${field.key}")
-        }), PageBlock.Group(copy("action.add", "添加"), listOf(PageBlock.Actions(listOf(PageAction("save-voice/${ttsEncode(draft.id)}", copy("voice.add", "添加声音"), PluginIcon.ADD),
+        }
+        val reference = if (draft.needsReference) listOf(PageBlock.Input(copy("mimo.reference", "参考音频"),
+            if (draft.referencePath != null) copy("mimo.reference_ready", "已选择参考音频")
+            else copy("mimo.reference_hint", "WAV 或 MP3，最大 7 MiB"),
+            "choose-reference/${ttsEncode(draft.id)}", symbol = "audio_file"),
+            PageBlock.Notice(copy("mimo.reference_upload", "使用此声音朗读时，参考音频会发送给小米 MiMo。"))) else emptyList()
+        return PluginPage(pageId, copy("voice.add", "添加声音"), listOf(PageBlock.Group(copy("voice.info", "声音信息"), fields + reference),
+            PageBlock.Group(copy("action.add", "添加"), listOf(PageBlock.Actions(listOf(PageAction("save-voice/${ttsEncode(draft.id)}", copy("voice.add", "添加声音"), PluginIcon.ADD),
             PageAction("cancel-voice/${ttsEncode(draft.id)}", copy("action.cancel", "取消"), PluginIcon.CLOSE)))))))
     }
     return null
@@ -79,3 +106,4 @@ internal fun ttsSettingsPage(settings: CloudTtsSettings, drafts: Map<String, Clo
 private fun missingPage(id: String, kind: String, copy: (String, String) -> String = { _, fallback -> fallback }) = PluginPage(id, kind, listOf(PageBlock.Notice(copy("action.removed_item", "此项目已移除，请返回重新选择"))))
 internal fun ttsEncode(value: String) = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(Charsets.UTF_8))
 internal fun ttsDecode(value: String) = String(java.util.Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
+internal fun deepSeekVoiceName(id: String) = id.replaceFirstChar { it.uppercaseChar() }

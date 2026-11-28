@@ -39,6 +39,49 @@ class CloudTtsProtocolsTest {
         assertArrayEquals(pcm, actual.bytes)
     }
 
+    @Test fun deepSeekUsesBearerAuthAndReturnsUnmodified24kPcm() = runTest {
+        val raw = byteArrayOf(0xff.toByte(), 0xe3.toByte(), 2, 0)
+        val transport = FakeTransport { request ->
+            assertEquals("https://api.deepseek.com/v1/tools/tts", request.url)
+            assertEquals("Bearer test-key", request.headers["Authorization"])
+            val body = JSONObject(requireNotNull(request.body).toString(Charsets.UTF_8))
+            assertEquals("测试朗读", body.getString("text"))
+            assertEquals("tide", body.getString("voice_id"))
+            assertEquals("pcm", body.getString("format"))
+            assertTrue(body.getBoolean("filter_markdown"))
+            SpeechHttpResponse(200, raw, "audio/pcm")
+        }
+        val audio = CloudTtsProtocols(transport).synthesize(config(CloudTtsProvider.DEEPSEEK).copy(apiSecret = ""),
+            voice("tide"), TtsRequest("测试朗读"))
+        assertEquals(24_000, audio.sampleRate)
+        assertEquals(1, audio.channels)
+        assertArrayEquals(raw, audio.bytes)
+    }
+
+    @Test fun mimoSelectsDesignAndCloneModelsAndKeepsTextUnchanged() = runTest {
+        val wave = Base64.getEncoder().encodeToString(SpeechPcm.wav(PcmAudio(pcm, 24000, 1)))
+        val reference = "data:audio/wav;base64,$wave"
+        val account = config(CloudTtsProvider.MIMO).copy(apiSecret = "")
+        for ((kind, model) in listOf(CloudVoiceKind.DESIGN to "mimo-v2.5-tts-voicedesign",
+            CloudVoiceKind.CLONE to "mimo-v2.5-tts-voiceclone")) {
+            val transport = FakeTransport { request ->
+                val body = JSONObject(requireNotNull(request.body).toString(Charsets.UTF_8))
+                assertEquals(model, body.getString("model"))
+                val messages = body.getJSONArray("messages")
+                assertEquals("轻松自然", messages.getJSONObject(0).getString("content"))
+                assertEquals("仅朗读这句", messages.getJSONObject(1).getString("content"))
+                val output = body.getJSONObject("audio")
+                assertFalse(output.has("optimize_text_preview"))
+                if (kind == CloudVoiceKind.CLONE) assertEquals(reference, output.getString("voice"))
+                else assertFalse(output.has("voice"))
+                json("""{"choices":[{"finish_reason":"stop","message":{"audio":{"data":"$wave"}}}]}""")
+            }
+            val actual = CloudTtsProtocols(transport).synthesize(account, voice("", kind).copy(instruction = "轻松自然"),
+                TtsRequest("仅朗读这句"), reference.takeIf { kind == CloudVoiceKind.CLONE })
+            assertArrayEquals(pcm, actual.bytes)
+        }
+    }
+
     @Test fun tencentSignsOfficialPayloadAndUsesRemoteVoiceId() = runTest {
         val transport = FakeTransport { request ->
             assertEquals("TextToVoice", request.headers["X-TC-Action"])
