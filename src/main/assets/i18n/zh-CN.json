@@ -99,5 +99,8 @@
   "feedback.pack_changed": "语音包列表已变更，请重试",
   "feedback.pack_metadata": "请填写有效的语音包名称和备注",
   "feedback.avatar_size": "请选择不超过 5 MB 的图片",
-  "feedback.avatar_invalid": "图片无法读取或尺寸过大"
+  "feedback.avatar_invalid": "图片无法读取或尺寸过大",
+  "guide.title": "API 接入指南",
+  "guide.missing": "暂无接入说明",
+  "feedback.mimo": "小米 MiMo"
 }

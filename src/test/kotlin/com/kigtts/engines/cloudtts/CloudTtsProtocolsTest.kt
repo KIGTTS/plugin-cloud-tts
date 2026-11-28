@@ -18,6 +18,27 @@ class CloudTtsProtocolsTest {
     private val pcm = byteArrayOf(1, 0, 2, 0)
     private fun config(provider: CloudTtsProvider) = CloudTtsConfig("account", provider, provider.label, provider.defaultEndpoint, "test-key", "test-secret", "test-app")
     private fun voice(remoteId: String = "1", kind: CloudVoiceKind = CloudVoiceKind.PRESET) = CloudVoice("local", "pack", "account", "声音", "zh-CN", kind, remoteId = remoteId)
+    @Test fun mimoUsesTheAssistantTextAndPreservesTheWavSampleRate() = runTest {
+        val wave = Base64.getEncoder().encodeToString(SpeechPcm.wav(PcmAudio(pcm, 24000, 1)))
+        val transport = FakeTransport { request ->
+            assertEquals("https://api.xiaomimimo.com/v1/chat/completions", request.url)
+            assertEquals("test-key", request.headers["api-key"])
+            val body = JSONObject(requireNotNull(request.body).toString(Charsets.UTF_8))
+            assertEquals("mimo-v2.5-tts", body.getString("model"))
+            assertFalse(body.getBoolean("stream"))
+            val message = body.getJSONArray("messages").getJSONObject(0)
+            assertEquals("assistant", message.getString("role"))
+            assertEquals("你好，MiMo", message.getString("content"))
+            assertEquals("mimo_default", body.getJSONObject("audio").getString("voice"))
+            assertEquals("wav", body.getJSONObject("audio").getString("format"))
+            json("""{"choices":[{"message":{"audio":{"data":"$wave"}}}]}""")
+        }
+        val actual = CloudTtsProtocols(transport).synthesize(config(CloudTtsProvider.MIMO).copy(apiSecret = ""),
+            voice("mimo_default"), TtsRequest("你好，MiMo"))
+        assertEquals(24000, actual.sampleRate)
+        assertArrayEquals(pcm, actual.bytes)
+    }
+
     @Test fun tencentSignsOfficialPayloadAndUsesRemoteVoiceId() = runTest {
         val transport = FakeTransport { request ->
             assertEquals("TextToVoice", request.headers["X-TC-Action"])

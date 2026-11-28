@@ -21,6 +21,7 @@ internal class CloudTtsProtocols(private val transport: SpeechTransport = OkSpee
             CloudTtsProvider.AZURE -> azure(c, voice, request)
             CloudTtsProvider.BAIDU -> baidu(c, voice, request)
             CloudTtsProvider.IFlytek -> xfyun(c, voice, request)
+            CloudTtsProvider.MIMO -> mimoTts(transport, c, voice, request)
         }
     }
     private suspend fun tencent(c: CloudTtsConfig, v: CloudVoice, r: TtsRequest): PcmAudio {

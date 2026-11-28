@@ -24,6 +24,7 @@ internal class CloudTtsEngine(private val settings: CloudTtsSettings,
             CloudTtsProvider.BAIDU -> 300 to 900
             CloudTtsProvider.IFlytek -> 1800 to 7200
             CloudTtsProvider.AZURE -> 2000 to 8000
+            CloudTtsProvider.MIMO -> 300 to 1200
         }
         emit(SynthesisEvent.Started)
         for (text in SpeechText.segments(request.text, characters, bytes)) {

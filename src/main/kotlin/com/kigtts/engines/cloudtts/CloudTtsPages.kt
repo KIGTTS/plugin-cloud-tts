@@ -16,14 +16,16 @@ internal data class CloudVoiceDraft(val id: String, val packId: String, val kind
 internal fun ttsFields(c: CloudTtsConfig, copy: (String, String) -> String = { _, fallback -> fallback }): List<TtsField> = buildList {
     add(TtsField("name", copy("account.name", "账户名称"), c.name)); add(TtsField("endpoint", copy("account.endpoint", "服务地址"), c.endpoint))
     add(TtsField("apiKey", when (c.provider) { CloudTtsProvider.TENCENT -> "SecretId"; CloudTtsProvider.ALIYUN -> "AccessKey ID"; CloudTtsProvider.AZURE -> "Speech Key"; else -> "API Key" }, c.apiKey, true))
-    if (c.provider != CloudTtsProvider.AZURE) add(TtsField("apiSecret", when (c.provider) { CloudTtsProvider.TENCENT -> "SecretKey"; CloudTtsProvider.ALIYUN -> "AccessKey Secret"; else -> "Secret Key" }, c.apiSecret, true))
+    if (!c.provider.apiKeyOnly) add(TtsField("apiSecret", when (c.provider) { CloudTtsProvider.TENCENT -> "SecretKey"; CloudTtsProvider.ALIYUN -> "AccessKey Secret"; else -> "Secret Key" }, c.apiSecret, true))
     if (c.provider in listOf(CloudTtsProvider.ALIYUN, CloudTtsProvider.IFlytek)) add(TtsField("appId", if (c.provider == CloudTtsProvider.ALIYUN) "AppKey" else "App ID", c.appId))
     if (c.provider == CloudTtsProvider.AZURE) add(TtsField("model", copy("field.azure", "自定义声音部署 ID（可选）"), c.model))
 }
 
 internal fun ttsSettingsPage(settings: CloudTtsSettings, drafts: Map<String, CloudVoiceDraft>, pageId: String, copy: (String, String) -> String = { _, fallback -> fallback }): PluginPage? {
     if (pageId == "settings") return PluginPage(pageId, copy("plugin.title", "云端语音合成"), listOf(
-        PageBlock.Group(copy("account.group", "服务账户"), listOf(PageBlock.Actions(listOf(PageAction("add-provider", copy("account.add", "添加账户"), PluginIcon.ADD)))))
+        PageBlock.Group(copy("account.group", "服务账户"), listOf(
+            PageBlock.Actions(listOf(PageAction("add-provider", copy("account.add", "添加账户"), PluginIcon.ADD))),
+            cloudApiGuideAction(copy)))
     ), header = ManagementItem("cloud-tts-header", copy("plugin.title", "云端语音合成"), copy("plugin.description", "用喜欢的声音朗读文字"), PluginIcon.SPEAKER, symbol = "cloud"),
         management = ManagementList("cloud-tts-accounts", settings.providers().map { c -> ManagementItem(
             id = c.id, title = c.name, subtitle = if (c.configured) copy("account.ready", "已配置") else copy("account.pending", "待配置"), icon = PluginIcon.SPEAKER,
@@ -35,6 +37,7 @@ internal fun ttsSettingsPage(settings: CloudTtsSettings, drafts: Map<String, Clo
     if (p[0] == "provider") {
         val c = settings.providers().firstOrNull { it.id == id } ?: return missingPage(pageId, copy("account.single", "账户"), copy)
         return PluginPage(pageId, c.name, listOf(
+            cloudApiGuideAction(copy, c.provider),
             PageBlock.Group(copy("account.connections", "连接信息"), ttsFields(c, copy).map { field -> PageBlock.Input(field.label, field.value, "edit/${ttsEncode(c.id)}/${field.key}", secret = field.secret) }),
             PageBlock.Group(copy("pack.group", "语音包"), listOf(PageBlock.Actions(listOf(PageAction("add-pack/${ttsEncode(c.id)}", copy("pack.add", "创建语音包"), PluginIcon.ADD))))),
             PageBlock.Group(copy("account.single", "账户"), listOf(PageBlock.Toggle(copy("account.enable", "启用账户"), c.enabled, "toggle/${ttsEncode(c.id)}", icon = PluginIcon.SPEAKER)))

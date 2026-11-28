@@ -99,5 +99,8 @@
   "feedback.pack_changed": "The voice pack list changed. Try again.",
   "feedback.pack_metadata": "Enter a valid voice pack name and note",
   "feedback.avatar_size": "Choose an image up to 5 MB",
-  "feedback.avatar_invalid": "The image is unreadable or too large"
+  "feedback.avatar_invalid": "The image is unreadable or too large",
+  "guide.title": "API setup guide",
+  "guide.missing": "Guide unavailable",
+  "feedback.mimo": "Xiaomi MiMo"
 }

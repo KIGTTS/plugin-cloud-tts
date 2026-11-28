@@ -11,7 +11,9 @@ enum class CloudTtsProvider(val key: String, val label: String, val defaultEndpo
     ALIYUN("aliyun", "阿里云", "https://nls-gateway-cn-shanghai.aliyuncs.com/stream/v1/tts"),
     AZURE("azure", "Azure", "https://eastasia.tts.speech.microsoft.com/cognitiveservices/v1"),
     BAIDU("baidu", "百度云", "https://tsn.baidu.com/text2audio"),
-    IFlytek("iflytek", "讯飞", "https://tts-api.xfyun.cn/v2/tts");
+    IFlytek("iflytek", "讯飞", "https://tts-api.xfyun.cn/v2/tts"),
+    MIMO("mimo", "Xiaomi MiMo", "https://api.xiaomimimo.com/v1/chat/completions");
+    internal val apiKeyOnly get() = this == AZURE || this == MIMO
     companion object { fun of(key: String) = entries.firstOrNull { it.key == if (key == "arzue") "azure" else key } ?: AZURE }
 }
 
@@ -22,7 +24,7 @@ data class CloudTtsConfig(val id: String, val provider: CloudTtsProvider, val na
     val endpoint: String, val apiKey: String = "", val apiSecret: String = "", val appId: String = "",
     val model: String = "", val enabled: Boolean = true) {
     val configured: Boolean get() = runCatching { validate() }.isSuccess && apiKey.isNotBlank() &&
-        (provider == CloudTtsProvider.AZURE || apiSecret.isNotBlank()) &&
+        (provider.apiKeyOnly || apiSecret.isNotBlank()) &&
         (provider !in listOf(CloudTtsProvider.ALIYUN, CloudTtsProvider.IFlytek) || appId.isNotBlank())
     fun validate() {
         val uri = try { URI(endpoint) } catch (_: java.net.URISyntaxException) {

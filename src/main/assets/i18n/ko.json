@@ -99,5 +99,8 @@
   "feedback.pack_changed": "음성 팩 목록이 변경되었습니다. 다시 시도하세요.",
   "feedback.pack_metadata": "올바른 음성 팩 이름과 메모를 입력하세요",
   "feedback.avatar_size": "5MB 이하의 이미지를 선택하세요",
-  "feedback.avatar_invalid": "이미지를 읽을 수 없거나 크기가 너무 큽니다"
+  "feedback.avatar_invalid": "이미지를 읽을 수 없거나 크기가 너무 큽니다",
+  "guide.title": "API 연결 안내",
+  "guide.missing": "연결 안내가 없습니다",
+  "feedback.mimo": "Xiaomi MiMo"
 }

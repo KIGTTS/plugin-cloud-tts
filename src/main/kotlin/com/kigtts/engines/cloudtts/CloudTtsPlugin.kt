@@ -1,6 +1,8 @@
 package com.kigtts.engines.cloudtts
 
 import com.kigtts.plugin.api.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class CloudTtsPlugin : KigPlugin {
@@ -14,6 +16,7 @@ class CloudTtsPlugin : KigPlugin {
 
     private lateinit var settings: CloudTtsSettings
     private lateinit var engine: CloudTtsEngine
+    private lateinit var guides: CloudApiGuides
     private val drafts = linkedMapOf<String, CloudVoiceDraft>()
     override val tts: TtsEngine get() = engine
     override val voiceManager: VoiceManager get() = manager
@@ -42,14 +45,25 @@ class CloudTtsPlugin : KigPlugin {
             }
         }
     }
-    override suspend fun attach(environment: PluginEnvironment) { strings = PluginStrings.fromAssets(environment.assets); this.environment = environment; settings = CloudTtsSettings(environment.storage); engine = CloudTtsEngine(settings, copy = { key, fallback -> strings.text(key, environment.locale, fallback = fallback) }) }
+    override suspend fun attach(environment: PluginEnvironment) {
+        withContext(Dispatchers.IO) {
+            strings = PluginStrings.fromAssets(environment.assets)
+            this@CloudTtsPlugin.environment = environment
+            settings = CloudTtsSettings(environment.storage)
+            guides = CloudApiGuides(environment)
+            engine = CloudTtsEngine(settings, copy = { key, fallback -> strings.text(key, environment.locale, fallback = fallback) })
+        }
+    }
     override val contributions get() = contributions(PluginContext("", ""))
     override fun contributions(context: PluginContext): PluginContributions {
         val copy = labels(context.locale)
         return PluginContributions(settingsEntries = listOf(
         SettingsEntry("cloud-tts", copy("plugin.title", "云端语音合成"), "settings", PluginIcon.SPEAKER, "audio", copy("action.audio", "音频"), copy("plugin.summary", "管理云端账户和声音"), 40)))
     }
-    override fun page(pageId: String, context: PluginContext) = ttsSettingsPage(settings, drafts, pageId, labels(context.locale))
+    override fun page(pageId: String, context: PluginContext): PluginPage? {
+        val copy = labels(context.locale)
+        return guides.page(pageId, context.locale, copy) ?: ttsSettingsPage(settings, drafts, pageId, copy)
+    }
     override suspend fun execute(actionId: String, context: PluginContext): PluginOutcome = outcome(context.locale) {
         val copy = labels(context.locale)
         val p = actionId.split('/')
@@ -58,6 +72,9 @@ class CloudTtsPlugin : KigPlugin {
         fun value() = context.inputs["value"]?.trim() ?: throw LocalizedSettingIssue(copy("action.input_retry", "请重新打开设置项并保存"))
         fun draft() = drafts[id()] ?: throw LocalizedSettingIssue(copy("action.draft_gone", "声音草稿已失效，请重新添加"))
         when (p[0]) {
+            "guides", "guide" -> if (guides.page(actionId, context.locale, copy) != null)
+                PluginOutcome.OpenPluginPage(descriptor.id, actionId)
+            else PluginOutcome.Message(copy("guide.missing", "暂无接入说明"))
             "provider", "pack", "voice" -> { requireNotNull(page(actionId, context)); PluginOutcome.OpenPluginPage(descriptor.id, actionId) }
             "add-provider" -> if (p.size == 1) PluginOutcome.Menu(copy("action.choose_provider", "选择服务商"), CloudTtsProvider.entries.map { PageAction("add-provider/${it.key}", it.displayName(copy), PluginIcon.SPEAKER) })
                 else { val next = settings.addProvider(CloudTtsProvider.of(p[1])); PluginOutcome.OpenPluginPage(descriptor.id, "provider/${ttsEncode(next.id)}") }
@@ -85,7 +102,10 @@ class CloudTtsPlugin : KigPlugin {
                 val provider = settings.providers().first { it.id == pack.providerId }
                 require(kind != CloudVoiceKind.CLONE || provider.provider in listOf(CloudTtsProvider.TENCENT, CloudTtsProvider.AZURE)) { throw LocalizedSettingIssue(copy("voice.unsupported", "此接口暂不支持克隆声音")) }
                 if (drafts.size >= 8) drafts.remove(drafts.keys.first())
-                val draft = CloudVoiceDraft(UUID.randomUUID().toString(), pack.id, kind); drafts[draft.id] = draft
+                val draft = CloudVoiceDraft(UUID.randomUUID().toString(), pack.id, kind,
+                    name = if (provider.provider == CloudTtsProvider.MIMO) "MiMo" else "",
+                    remoteId = if (provider.provider == CloudTtsProvider.MIMO) "mimo_default" else "")
+                drafts[draft.id] = draft
                 PluginOutcome.OpenPluginPage(descriptor.id, "draft/${ttsEncode(draft.id)}")
             }
             "edit-draft" -> {
