@@ -2,11 +2,12 @@ package com.kigtts.engines.cloudtts
 
 import com.kigtts.plugin.api.*
 import java.io.File
+import java.util.Locale
 
 internal class CloudApiGuides(environment: PluginEnvironment) {
     private val root = File(environment.assets, "api-guides")
     private val guides = CloudTtsProvider.entries.associateWith { provider ->
-        listOf("zh-CN", "en", "ja", "ko").mapNotNull { locale ->
+        listOf("zh-CN", "zh-TW", "en", "ja", "ko").mapNotNull { locale ->
             val file = File(root, "${provider.key}.$locale.md")
             file.takeIf { it.isFile && it.length() in 1..32_000 }?.readText(Charsets.UTF_8)?.let { locale to it }
         }.toMap()
@@ -31,8 +32,13 @@ internal class CloudApiGuides(environment: PluginEnvironment) {
         if (!pageId.startsWith("guide/")) return null
         val provider = CloudTtsProvider.entries.firstOrNull { it.key == pageId.substringAfter('/') } ?: return null
         val variants = guides.getValue(provider)
-        val language = locale.substringBefore('-').lowercase(java.util.Locale.ROOT)
-        val markdown = variants[language] ?: variants["zh-CN"]
+        val language = Locale.forLanguageTag(locale.replace('_', '-'))
+        val guideLocale = if (language.language == "zh") {
+            if (language.script == "Hant" || language.country in setOf("TW", "HK", "MO")) "zh-TW" else "zh-CN"
+        } else {
+            language.language
+        }
+        val markdown = variants[guideLocale] ?: variants["zh-CN"]
         val block = if (markdown == null) PageBlock.Text(copy("guide.missing", "暂无接入说明"))
             else PageBlock.Markdown(markdown, diagram?.let { mapOf("setup-flow" to it) }.orEmpty())
         return PluginPage(pageId, provider.displayName(copy), listOf(block))
