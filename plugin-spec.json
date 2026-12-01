@@ -19,5 +19,27 @@
     "tts": "使用你选择的云端声音，将文字合成为朗读音频。",
     "network": "将待朗读的文字、声音选项及账户凭据发送给你配置的云服务，获取合成音频。",
     "voice-packs": "将你选中的预设声音或克隆声音添加到语音包列表，并管理这些声音。"
+  },
+  "permissionPurposeLocalizations": {
+    "en": {
+      "tts": "Turn text into read-aloud audio using your selected cloud voice.",
+      "network": "Send the text to read aloud, voice settings, and account credentials to your configured cloud service and retrieve the synthesized audio.",
+      "voice-packs": "Add your selected preset or cloned voices to the voice pack list and manage them."
+    },
+    "ja": {
+      "tts": "選んだクラウド音声を使って、テキストの読み上げ音声を合成します。",
+      "network": "読み上げるテキスト、音声設定、アカウントの認証情報を設定済みのクラウドサービスに送信し、合成音声を取得します。",
+      "voice-packs": "選んだプリセット音声やクローン音声を音声パックの一覧に追加して管理します。"
+    },
+    "ko": {
+      "tts": "선택한 클라우드 음성으로 텍스트를 읽어 주는 오디오를 합성합니다.",
+      "network": "읽어 줄 텍스트, 음성 설정, 계정 인증 정보를 사용자가 설정한 클라우드 서비스에 보내 합성 오디오를 받습니다.",
+      "voice-packs": "선택한 기본 음성이나 복제 음성을 음성 팩 목록에 추가하고 관리합니다."
+    },
+    "zh-TW": {
+      "tts": "使用你選擇的雲端聲音，將文字合成為朗讀音訊。",
+      "network": "將要朗讀的文字、聲音選項與帳戶驗證資料傳送至你設定的雲端服務，取得合成音訊。",
+      "voice-packs": "將選取的預設聲音或複製聲音新增至語音套件清單，並管理這些聲音。"
+    }
   }
 }
